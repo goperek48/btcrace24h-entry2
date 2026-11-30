@@ -35,6 +35,16 @@ closes = []
 held_bars = 0
 
 
+def _above(now, then, num, den):
+    """Exact integer test for now / then > num / den (no float rounding)."""
+    return now * den > then * num
+
+
+def _below(now, then, num, den):
+    """Exact integer test for now / then < num / den."""
+    return now * den < then * num
+
+
 def on_batch(state, batch):
     global held_bars
     symbol = state.hello["symbols"][0]["symbol"]
@@ -42,6 +52,12 @@ def on_batch(state, batch):
     if close is None:
         return []
     closes.append(close)
+
+    # A warm-up batch only builds history: any order decided on one is rejected,
+    # so never trade on it. (This competition sends none, but the guard keeps the
+    # bot correct if the harness ever adds one.)
+    if state.warming_up:
+        return []
 
     holding = state.positions.get(symbol)
     if holding is not None and holding.qty > 0:
@@ -57,7 +73,7 @@ def on_batch(state, batch):
 
     if holding is None or holding.qty == 0:
         # Flat: enter only on a confirmed burst.
-        if now * ENTRY_DEN > then * ENTRY_NUM:
+        if _above(now, then, ENTRY_NUM, ENTRY_DEN):
             spend = state.cash
             room = state.weight_room(symbol)
             if room < spend:
@@ -72,7 +88,7 @@ def on_batch(state, batch):
         return []
 
     # Holding: exit when the burst reverses or the ride has lasted long enough.
-    if now * EXIT_DEN < then * EXIT_NUM:
+    if _below(now, then, EXIT_NUM, EXIT_DEN):
         return [{
             "side": "sell",
             "symbol": symbol,
